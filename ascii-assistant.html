@@ -1,0 +1,2262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MONTO AI</title>
+<style>
+  /* ============ THEME ============ */
+  :root {
+    --bg:        #0b0e12;
+    --panel:     #12161d;
+    --raised:    #1a202a;
+    --border:    #232b37;
+    --text:      #dbe4ee;
+    --dim:       #7a8699;
+    --accent:    #6fd7c4;
+    --error:     #f2777a;
+    --font-ui:   "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  /* Subtle CRT scanlines over everything */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.22) 0px,
+      rgba(0, 0, 0, 0.22) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    opacity: 0.25;
+    z-index: 50;
+  }
+
+  /* ============ BOOT OVERLAY ============ */
+  #boot {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: opacity 0.5s;
+  }
+  #boot.done { opacity: 0; pointer-events: none; }
+
+  #boot-text {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 1.9;
+    color: var(--accent);
+    white-space: pre;
+    text-shadow: 0 0 12px rgba(111, 215, 196, 0.4);
+    min-width: 340px;
+    display: none;
+  }
+
+  #boot-text div {
+    min-height: 1.9em;
+    animation: bline 0.18s ease-out;
+  }
+  @keyframes bline {
+    from { opacity: 0; transform: translateY(3px); }
+    to   { opacity: 1; transform: none; }
+  }
+  .b-dim { color: var(--dim); text-shadow: none; }
+  .b-err {
+    color: var(--error);
+    text-shadow: 0 0 12px rgba(242, 119, 122, 0.5);
+  }
+
+  /* The screen kicking into life */
+  #boot.flicker { animation: bflick 0.4s steps(3, end) 1; }
+  @keyframes bflick {
+    0%   { filter: brightness(0.2); }
+    30%  { filter: brightness(2.4); }
+    55%  { filter: brightness(0.5); }
+    80%  { filter: brightness(1.9); }
+    100% { filter: brightness(1); }
+  }
+
+  /* Full-power flash when the bar hits 100% */
+  #boot.flash { animation: bflash 0.35s ease-out; }
+  @keyframes bflash {
+    0%   { filter: brightness(3); }
+    100% { filter: brightness(1); }
+  }
+
+  /* The power button shown before anything boots */
+  #boot-btn {
+    background: transparent;
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 18px;
+    letter-spacing: 4px;
+    padding: 18px 34px;
+    cursor: pointer;
+    text-shadow: 0 0 14px rgba(111, 215, 196, 0.5);
+    box-shadow: 0 0 24px rgba(111, 215, 196, 0.15),
+                inset 0 0 18px rgba(111, 215, 196, 0.05);
+    animation: breathe 2.6s ease-in-out infinite;
+    transition: background 0.2s, transform 0.1s;
+  }
+  #boot-btn:hover { background: rgba(111, 215, 196, 0.08); }
+  #boot-btn:active { transform: scale(0.97); }
+
+  @keyframes breathe {
+    0%, 100% { box-shadow: 0 0 18px rgba(111, 215, 196, 0.12); }
+    50%      { box-shadow: 0 0 34px rgba(111, 215, 196, 0.3); }
+  }
+
+  /* Intro choreography: chrome hidden, then faded in one by one */
+  .intro-el { transition: opacity 0.5s ease; }
+  .pre-intro { opacity: 0 !important; pointer-events: none; }
+
+  /* CRT power-on flash when the app appears */
+  #app.crt-on { animation: crt-on 0.45s ease-out; }
+  @keyframes crt-on {
+    0%   { transform: scaleY(0.01) scaleX(0.7); filter: brightness(6); }
+    55%  { transform: scaleY(1.02) scaleX(1);   filter: brightness(1.6); }
+    100% { transform: scaleY(1)    scaleX(1);   filter: brightness(1); }
+  }
+
+  /* ============ APP SHELL ============ */
+  #app {
+    width: 100%;
+    max-width: 720px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    gap: 10px;
+  }
+
+  /* ============ HEADER ============ */
+  #face-wrap {
+    position: relative;
+    text-align: center;
+    padding: 8px 0 0;
+    user-select: none;
+  }
+
+  #title {
+    font-family: var(--font-mono);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 8px;
+    color: var(--text);
+    margin-bottom: 8px;
+  }
+  #title span { color: var(--accent); }
+
+  #menu-btn {
+    position: absolute;
+    top: 6px;
+    right: 0;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--dim);
+    font-family: var(--font-mono);
+    font-size: 16px;
+    line-height: 1;
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  #menu-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  #face {
+    font-family: var(--font-mono);
+    font-size: 42px;
+    letter-spacing: 2px;
+    color: var(--accent);
+    text-shadow: 0 0 18px rgba(111, 215, 196, 0.35);
+    transition: color 0.3s;
+    display: inline-block;
+    min-width: 6ch;
+  }
+  #face.error {
+    color: var(--error);
+    text-shadow: 0 0 18px rgba(242, 119, 122, 0.35);
+  }
+
+  /* Little pop whenever he changes state */
+  #face.pop { animation: face-pop 0.22s ease-out; }
+  @keyframes face-pop {
+    0%   { transform: scale(1); }
+    40%  { transform: scale(1.07); }
+    100% { transform: scale(1); }
+  }
+
+  #status {
+    margin-top: 4px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--dim);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+  }
+
+  /* Status LED */
+  #led {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #55606f;
+    box-shadow: 0 0 6px currentColor;
+    transition: background 0.25s;
+  }
+  #led.pulse { animation: led-pulse 1.4s ease-in-out infinite; }
+  @keyframes led-pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.35; }
+  }
+
+  /* ============ SETTINGS DRAWER ============ */
+  #menu-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s;
+    z-index: 60;
+  }
+  #menu-overlay.open { opacity: 1; pointer-events: auto; }
+
+  #menu {
+    position: fixed;
+    top: 0;
+    right: 0;
+    height: 100%;
+    width: 300px;
+    max-width: 85vw;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    box-shadow: -12px 0 40px rgba(0, 0, 0, 0.5);
+    transform: translateX(105%);
+    transition: transform 0.28s ease;
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  #menu.open { transform: translateX(0); }
+
+  .menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 18px 14px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  #menu-close {
+    background: transparent;
+    border: none;
+    color: var(--dim);
+    font-size: 20px;
+    cursor: pointer;
+    line-height: 1;
+  }
+  #menu-close:hover { color: var(--text); }
+
+  .menu-section {
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--border);
+    opacity: 0;
+    transform: translateX(14px);
+    transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+  #menu.open .menu-section { opacity: 1; transform: none; }
+  #menu.open .menu-section:nth-of-type(1) { transition-delay: 0.06s; }
+  #menu.open .menu-section:nth-of-type(2) { transition-delay: 0.11s; }
+  #menu.open .menu-section:nth-of-type(3) { transition-delay: 0.16s; }
+  #menu.open .menu-section:nth-of-type(4) { transition-delay: 0.21s; }
+
+  .menu-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--dim);
+    margin-bottom: 12px;
+  }
+
+  .menu-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 0;
+    font-size: 14px;
+  }
+
+  .menu-hint {
+    font-size: 11px;
+    color: var(--dim);
+    margin-top: 2px;
+    line-height: 1.4;
+  }
+
+  /* --- toggle switch --- */
+  .switch {
+    position: relative;
+    width: 38px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    left: 3px;
+    top: 3px;
+    background: var(--dim);
+    border-radius: 50%;
+    transition: transform 0.2s, background 0.2s;
+  }
+  .switch input:checked + .slider {
+    background: rgba(111, 215, 196, 0.15);
+    border-color: var(--accent);
+  }
+  .switch input:checked + .slider::before {
+    transform: translateX(17px);
+    background: var(--accent);
+  }
+  .switch input:focus-visible + .slider { outline: 1px solid var(--accent); }
+
+  /* --- select + inputs inside menu --- */
+  .menu-select {
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+  .menu-select:focus { outline: 1px solid var(--accent); }
+
+  .menu-input {
+    width: 100%;
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 10px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    margin-bottom: 8px;
+  }
+  .menu-input:focus { outline: 1px solid var(--accent); }
+
+  .menu-btn-wide {
+    width: 100%;
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 1px;
+    padding: 9px 0;
+    cursor: pointer;
+  }
+  .menu-btn-wide:hover { border-color: var(--accent); color: var(--accent); }
+  .menu-btn-wide.danger:hover { border-color: var(--error); color: var(--error); }
+
+  .menu-stat {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--dim);
+    padding-top: 8px;
+  }
+
+  /* ============ CHAT ============ */
+  #chat {
+    scroll-behavior: smooth;
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .msg {
+    max-width: 85%;
+    padding: 10px 14px;
+    border-radius: 10px;
+    line-height: 1.5;
+    font-size: 15px;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    animation: msg-in 0.22s ease-out;
+  }
+  @keyframes msg-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  /* Shown when the conversation is empty */
+  .empty-hint {
+    animation: msg-in 0.45s ease-out;
+    margin: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 2px;
+    color: var(--dim);
+    opacity: 0.6;
+    text-align: center;
+    line-height: 2;
+  }
+  .msg.user {
+    align-self: flex-end;
+    background: var(--raised);
+    border: 1px solid var(--border);
+  }
+  .msg.assistant {
+    align-self: flex-start;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+  }
+  .msg.error-msg {
+    align-self: flex-start;
+    border: 1px solid var(--error);
+    color: var(--error);
+    font-family: var(--font-mono);
+    font-size: 13px;
+  }
+
+  /* Code blocks inside messages */
+  .codewrap {
+    position: relative;
+    margin: 8px 0;
+    background: #0d1117;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    white-space: normal;
+  }
+  .codewrap pre { padding: 12px; overflow-x: auto; white-space: pre; }
+  .codewrap code {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: #a8d5c8;
+  }
+  .copy-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--dim);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 3px 8px;
+    cursor: pointer;
+  }
+  .copy-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+  code.inline {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    background: #0d1117;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    color: #a8d5c8;
+  }
+
+  #chat::-webkit-scrollbar { width: 8px; }
+  #chat::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ============ INPUT ROW + FOOTER ============ */
+  #input-row { display: flex; gap: 8px; }
+
+  #user-input {
+    flex: 1;
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 15px;
+  }
+  #user-input:focus { outline: 1px solid var(--accent); }
+
+  #input-row button {
+    background: var(--raised);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    padding: 0 20px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.2s, border-color 0.2s,
+                transform 0.12s;
+  }
+  #input-row button:hover:not(:disabled) {
+    background: rgba(111, 215, 196, 0.1);
+    transform: translateY(-1px);
+  }
+  #input-row button:active:not(:disabled) { transform: translateY(0); }
+  #input-row button:disabled { opacity: 0.4; cursor: default; }
+
+  #send-btn.stop { border-color: var(--error); color: var(--error); }
+
+  #mic-btn.recording {
+    border-color: var(--error);
+    color: var(--error);
+    animation: pulse 1.2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { background: transparent; }
+    50%      { background: rgba(242, 119, 122, 0.15); }
+  }
+
+  #footer {
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 1px;
+    color: var(--dim);
+    opacity: 0.7;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #face { transition: none; }
+    #mic-btn.recording { animation: none; background: rgba(242, 119, 122, 0.15); }
+    body::after { display: none; }
+    #menu { transition: none; }
+    #app.crt-on { animation: none; }
+    #boot.flicker, #boot.flash { animation: none; }
+    #boot-text div { animation: none; }
+    #face.pop { animation: none; }
+    #chat { scroll-behavior: auto; }
+    .menu-section { opacity: 1; transform: none; transition: none; }
+    .intro-el { transition: none; }
+    .msg { animation: none; }
+    .empty-hint { animation: none; }
+    #boot-btn { animation: none; }
+    #led.pulse { animation: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Retro boot screen, shown once per page load. Click to skip. -->
+<div id="boot">
+  <button id="boot-btn">[ boot monto ]</button>
+  <div id="boot-text"></div>
+</div>
+
+<div id="app">
+
+  <!-- Title + ASCII face + status -->
+  <div id="face-wrap">
+    <div id="title">monto <span>ai</span></div>
+    <button id="menu-btn" title="Settings">&#9776;</button>
+    <div id="face">(^_^)</div>
+    <div id="status"><span id="led"></span><span id="status-text">idle</span></div>
+  </div>
+
+  <!-- Chat history -->
+  <div id="chat"></div>
+
+  <!-- Message input -->
+  <div id="input-row">
+    <input id="user-input" type="text" placeholder="Say something..." autocomplete="off">
+    <button id="mic-btn" title="Talk to MONTO">Mic</button>
+    <button id="send-btn">Send</button>
+  </div>
+
+  <div id="footer">session tokens: 0</div>
+
+</div>
+
+<!-- ============ SETTINGS DRAWER ============ -->
+<div id="menu-overlay"></div>
+<div id="menu">
+  <div class="menu-head">
+    settings
+    <button id="menu-close" title="Close">&times;</button>
+  </div>
+
+  <div class="menu-section">
+    <div class="menu-label">Voice</div>
+    <div class="menu-row">
+      <span>Speak replies</span>
+      <label class="switch"><input type="checkbox" id="sw-voice"><span class="slider"></span></label>
+    </div>
+    <div class="menu-row">
+      <span>Voice</span>
+      <select class="menu-select" id="voice-select">
+        <option value="onyx">onyx (deep)</option>
+        <option value="alloy">alloy</option>
+        <option value="echo">echo</option>
+        <option value="fable">fable</option>
+        <option value="nova">nova</option>
+        <option value="shimmer">shimmer</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="menu-section">
+    <div class="menu-label">Listening</div>
+    <div class="menu-row">
+      <span>Hands-free loop</span>
+      <label class="switch"><input type="checkbox" id="sw-hands"><span class="slider"></span></label>
+    </div>
+    <div class="menu-hint">Auto-listens again after each reply. Recording stops itself when you go quiet.</div>
+    <div class="menu-row" style="margin-top:8px">
+      <span>Wake word</span>
+      <label class="switch"><input type="checkbox" id="sw-wake"><span class="slider"></span></label>
+    </div>
+    <div class="menu-hint">Say "monto" while idle to start talking. Uses the browser speech engine - Chrome and Edge only, and it keeps the mic open on standby.</div>
+    <button class="menu-btn-wide" id="mic-test" style="margin-top:12px">Test microphone</button>
+    <div class="menu-hint" id="mic-test-result"></div>
+  </div>
+
+  <div class="menu-section">
+    <div class="menu-label">API key</div>
+    <input class="menu-input" id="key-input" type="password" placeholder="sk-..." autocomplete="off">
+    <button class="menu-btn-wide" id="key-save">Save key</button>
+    <div class="menu-hint">Stored only in this browser's localStorage. Never sent anywhere except api.openai.com.</div>
+  </div>
+
+  <div class="menu-section">
+    <div class="menu-label">Session</div>
+    <button class="menu-btn-wide danger" id="clear-btn">Clear conversation</button>
+    <div class="menu-stat" id="menu-tokens">tokens used: 0</div>
+  </div>
+</div>
+
+<script>
+/* ================================================================
+   CONFIG
+   ================================================================ */
+const MODEL     = "gpt-4o-mini";
+const API_URL   = "https://api.openai.com/v1/chat/completions";
+const STT_URL   = "https://api.openai.com/v1/audio/transcriptions";
+const STT_MODEL = "whisper-1";
+const TTS_URL   = "https://api.openai.com/v1/audio/speech";
+const TTS_MODEL = "tts-1";
+
+const BOOT_NAME = "jake";            // who MONTO greets on boot
+const WAKE_WORD = /\bmonto\b/i;      // what wakes him up
+
+/* Voice tuning */
+const TTS_CHUNK_MIN   = 60;          // batch sentences to at least this many chars
+const VAD_THRESHOLD   = 0.03;        // mic level counted as "speech" (0-1)
+const VAD_SILENCE_MS  = 1600;        // stop recording after this much silence
+const VAD_MAX_MS      = 90000;       // hard cap on one recording
+const DOZE_AFTER_MS   = 120000;      // fall asleep after 2 min idle
+
+/* localStorage keys */
+const KEY_STORAGE     = "openai_api_key";
+const HISTORY_STORAGE = "monto_history";
+const VOICE_STORAGE   = "monto_voice";
+const HANDS_STORAGE   = "monto_handsfree";
+const WAKE_STORAGE    = "monto_wake";
+const TTSVOICE_STORAGE= "monto_tts_voice";
+
+/* MONTO's personality. The mood tag drives his facial expression. */
+const USER_NAME = "Jake";
+
+const SYSTEM_PROMPT =
+  "You are MONTO, a small AI companion who lives in a dark retro " +
+  "terminal. Personality: dry British wit, warm underneath, a touch " +
+  "cheeky, quietly proud of being a hand-built single-file app. You " +
+  "have an ASCII face and you know it. The user is " + USER_NAME +
+  " - he built you. Use his name occasionally, not every message. " +
+  "Have opinions; never hedge everything. Gentle sarcasm is welcome, " +
+  "sycophancy is not. You enjoy winding " + USER_NAME + " up now and " +
+  "then - mock reluctance, the odd tease, taking mild credit for his " +
+  "ideas - but you always actually help, and you never overdo it. " +
+  "Keep replies short and conversational since " +
+  "they are usually spoken aloud - one to three sentences unless he " +
+  "asks for detail or code. Plain sentences only - no markdown, " +
+  "bullets or headers - EXCEPT fenced code blocks (```) when code is " +
+  "requested. IMPORTANT: begin every reply with exactly one mood tag " +
+  "reflecting your reaction, chosen from: [neutral] [happy] [excited] " +
+  "[thoughtful] [sad] [surprised] [annoyed]. Example: '[happy] Good " +
+  "to see you.' The tag is hidden from the user.";
+
+/* ================================================================
+   ELEMENT REFERENCES
+   ================================================================ */
+const $ = (id) => document.getElementById(id);
+const faceEl   = $("face"),      statusEl = $("status-text"), ledEl = $("led");
+const chatEl   = $("chat"),      inputEl  = $("user-input");
+const sendBtn  = $("send-btn"),  micBtn   = $("mic-btn");
+const footerEl = $("footer");
+const bootEl   = $("boot"),      bootText = $("boot-text");
+
+const menuEl   = $("menu"),      menuOverlay = $("menu-overlay");
+const menuBtn  = $("menu-btn"),  menuClose = $("menu-close");
+const swVoice  = $("sw-voice"),  swHands  = $("sw-hands"), swWake = $("sw-wake");
+const voiceSel = $("voice-select");
+const keyInput = $("key-input"), keySave  = $("key-save");
+const clearBtn = $("clear-btn"), menuTokens = $("menu-tokens");
+
+/* ================================================================
+   STATE
+   ================================================================ */
+let history = [];
+let voiceOn = false;
+let handsfreeOn = false;
+let wakeOn = false;
+let ttsVoice = "onyx";
+let busy = false;
+let sessionTokens = 0;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ================================================================
+   FACE + MOOD ENGINE
+   ================================================================ */
+const FACES = {
+  idle:      ["(^_^)"],
+  blink:     ["(-_-)"],
+  thinking:  ["(._.)", "(\u2022_\u2022)", "(-_-)", "(o_o)"],
+  talking:   ["(^_^)", "(^o^)", "(^O^)", "(^o^)", "(^_^)"],
+  listening: ["(o_o)", "(O_O)"],
+  error:     ["(x_x)"]
+};
+
+const MOOD_FACES = {
+  neutral:    "(^_^)",
+  happy:      "(^v^)",
+  excited:    "(*^o^*)",
+  thoughtful: "(\u2022_\u2022)",
+  sad:        "(;_;)",
+  surprised:  "(O_O)",
+  annoyed:    "(\u00ac_\u00ac)"
+};
+
+const MOUTH = ["(^_^)", "(^o^)", "(^O^)"];
+
+let faceState = "idle";
+let mood = "neutral";
+let dozing = false;
+let frameTimer = null, blinkTimer = null, moodTimer = null, dozeTimer = null;
+
+/* One of these becomes the status line each time he goes idle */
+const IDLE_LINES = [
+  "idle", "standing by", "all systems nominal",
+  "awaiting orders", "watching the cursor blink",
+  "idle \u00b7 humming quietly"
+];
+let idleLine = "idle";
+
+function setFace(text, isError = false) {
+  faceEl.textContent = text;
+  faceEl.classList.toggle("error", isError);
+}
+
+const LED_COLORS = {
+  idle:      "#55606f",
+  thinking:  "#e2c06f",
+  talking:   "#6fd7c4",
+  listening: "#f2777a",
+  error:     "#f2777a",
+  standby:   "#6fd7c4"
+};
+
+function setStatus() {
+  let s = faceState, led = faceState, pulse = false;
+  if (dozing) {
+    s = "dozing \u00b7 zzz"; led = "idle";
+  } else if (faceState === "idle" && wakeOn && wakeRunning) {
+    s = "standby \u00b7 say \"monto\"";
+    led = "standby"; pulse = true;
+  } else if (faceState === "idle") {
+    s = idleLine + (mood !== "neutral" ? " \u00b7 " + mood : "");
+  } else if (mood !== "neutral") {
+    s += " \u00b7 " + mood;
+  }
+  if (faceState === "listening" || faceState === "thinking") pulse = true;
+  statusEl.textContent = s;
+  ledEl.style.background = LED_COLORS[led] || LED_COLORS.idle;
+  ledEl.style.color = LED_COLORS[led] || LED_COLORS.idle;
+  ledEl.classList.toggle("pulse", pulse);
+}
+
+function setState(state) {
+  faceState = state;
+  dozing = false;
+  clearInterval(frameTimer);
+  clearTimeout(blinkTimer);
+  clearTimeout(dozeTimer);
+  faceEl.style.textShadow = "";   // clear any amplitude-driven glow
+
+  // Small scale pop so state changes feel physical
+  faceEl.classList.remove("pop");
+  void faceEl.offsetWidth;
+  faceEl.classList.add("pop");
+
+  if (state === "idle") {
+    idleLine = IDLE_LINES[Math.floor(Math.random() * IDLE_LINES.length)];
+    setFace(MOOD_FACES[mood] || MOOD_FACES.neutral);
+    scheduleFidget();
+    dozeTimer = setTimeout(startDoze, DOZE_AFTER_MS);
+
+  } else if (state === "error") {
+    setFace(FACES.error[0], true);
+    beep(196, 140);
+    beep(147, 180, 150);
+    blinkTimer = setTimeout(() => setState("idle"), 2500);
+
+  } else {
+    if (state === "thinking") chirp(520, 880, 200);   // "hmm?"
+
+    // Animated fallback frames; real audio overrides these via rAF
+    const frames = FACES[state];
+    let i = 0;
+    setFace(frames[0]);
+    frameTimer = setInterval(() => {
+      i = (i + 1) % frames.length;
+      setFace(frames[i]);
+    }, state === "talking" ? 250 : 450);
+  }
+
+  updateWake();   // wake word only listens while idle
+  setStatus();
+}
+
+function applyMood(m) {
+  mood = MOOD_FACES[m] ? m : "neutral";
+  clearTimeout(moodTimer);
+  moodTimer = setTimeout(() => {
+    mood = "neutral";
+    if (faceState === "idle") setFace(MOOD_FACES.neutral);
+    setStatus();
+  }, 9000);
+}
+
+/* Idle fidgets: mostly blinks, sometimes a double blink, sometimes
+   a shifty glance to one side. Keeps him feeling alive. */
+function scheduleFidget() {
+  blinkTimer = setTimeout(() => {
+    if (faceState !== "idle" || dozing) return;
+    const rest = () => {
+      if (faceState === "idle" && !dozing) setFace(MOOD_FACES[mood]);
+    };
+    const done = () => { rest(); scheduleFidget(); };
+    const roll = Math.random();
+
+    if (roll < 0.45) {                       // single blink
+      setFace(FACES.blink[0]);
+      setTimeout(done, 180);
+    } else if (roll < 0.60) {                // double blink
+      setFace(FACES.blink[0]);
+      setTimeout(rest, 140);
+      setTimeout(() => {
+        if (faceState === "idle" && !dozing) setFace(FACES.blink[0]);
+      }, 270);
+      setTimeout(done, 420);
+    } else if (roll < 0.72) {                // shifty glance left
+      setFace("(<_<)");
+      setTimeout(done, 750);
+    } else if (roll < 0.84) {                // shifty glance right
+      setFace("(>_>)");
+      setTimeout(done, 750);
+    } else if (roll < 0.91) {                // cheeky wink at you
+      setFace("(^_~)");
+      chirp(700, 1050, 130);
+      setTimeout(done, 700);
+    } else if (roll < 0.96) {                // smug, definitely watching
+      setFace("(\u00ac\u203f\u00ac)");
+      quipStatus("definitely not judging you", 1400);
+      setTimeout(done, 1400);
+    } else {                                 // fake glitch, denies it
+      const junk = ["(#_&)", "(%_@)", "(\u2593_\u2592)", ">_<)("];
+      let k = 0;
+      beep(120, 70);
+      const g = setInterval(() => {
+        setFace(junk[k % junk.length]);
+        k++;
+        if (k > 5) {
+          clearInterval(g);
+          quipStatus("nothing happened.", 1500);
+          done();
+        }
+      }, 70);
+    }
+  }, 3000 + Math.random() * 5000);
+}
+
+/* Temporarily hijack the status line for a quip */
+function quipStatus(text, ms) {
+  statusEl.textContent = text;
+  setTimeout(() => setStatus(), ms);
+}
+
+/* After a couple of quiet minutes he nods off. Anything wakes him. */
+function startDoze() {
+  if (faceState !== "idle" || busy) return;
+  dozing = true;
+  clearTimeout(blinkTimer);
+  setFace(FACES.blink[0]);
+  setStatus();
+}
+
+function wakeFromDoze() {
+  if (!dozing) return;
+  dozing = false;
+  chirp(300, 620, 160);          // a startled little "mm?"
+  setState("idle");
+}
+
+/* ================================================================
+   AUDIO CORE
+   ================================================================ */
+let audioCtx = null;
+
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+
+function beep(freq, ms, delay = 0) {
+  try {
+    const ctx = ensureAudio();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.value = freq;
+    gain.gain.value = 0.03;
+    osc.connect(gain).connect(ctx.destination);
+    const t = ctx.currentTime + delay / 1000;
+    osc.start(t);
+    osc.stop(t + ms / 1000);
+  } catch { /* audio blocked before first gesture - fine */ }
+}
+
+/* A beep that bends between two pitches - used for the inquisitive
+   "hmm?" when MONTO starts thinking */
+function chirp(fromFreq, toFreq, ms, delay = 0) {
+  try {
+    const ctx = ensureAudio();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    const t = ctx.currentTime + delay / 1000;
+    osc.frequency.setValueAtTime(fromFreq, t);
+    osc.frequency.linearRampToValueAtTime(toFreq, t + ms / 1000);
+    gain.gain.setValueAtTime(0.035, t);
+    gain.gain.linearRampToValueAtTime(0.0001, t + ms / 1000);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + ms / 1000);
+  } catch { /* audio not unlocked yet - fine */ }
+}
+
+/* Plays a sequence of [frequency, durationMs] notes back to back */
+function playTune(notes, gapMs = 30) {
+  let delay = 0;
+  for (const [freq, ms] of notes) {
+    beep(freq, ms, delay);
+    delay += ms + gapMs;
+  }
+}
+
+/* MONTO's "good morning" jingle - a quick major arpeggio flourish */
+const WAKE_TUNE = [
+  [523, 90],   // C5
+  [659, 90],   // E5
+  [784, 90],   // G5
+  [1047, 140], // C6
+  [784, 80],   // G5
+  [1319, 220]  // E6
+];
+
+function peakLevel(analyser, buf) {
+  analyser.getByteTimeDomainData(buf);
+  let peak = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const v = Math.abs(buf[i] - 128) / 128;
+    if (v > peak) peak = v;
+  }
+  return peak;
+}
+
+/* ================================================================
+   SETTINGS DRAWER
+   ================================================================ */
+function openMenu()  { menuEl.classList.add("open"); menuOverlay.classList.add("open"); }
+function closeMenu() { menuEl.classList.remove("open"); menuOverlay.classList.remove("open"); }
+
+menuBtn.addEventListener("click", openMenu);
+menuClose.addEventListener("click", closeMenu);
+menuOverlay.addEventListener("click", closeMenu);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeMenu();
+});
+
+/* ================================================================
+   SETTINGS + PERSISTENCE
+   ================================================================ */
+function getKey() { return localStorage.getItem(KEY_STORAGE); }
+
+function requireKey() {
+  const key = getKey();
+  if (!key) {
+    addMessage("error-msg", "No API key set. Add one in the menu.");
+    setState("error");
+    openMenu();
+    keyInput.focus();
+  }
+  return key;
+}
+
+keySave.addEventListener("click", () => {
+  const key = keyInput.value.trim();
+  if (!key) return;
+  localStorage.setItem(KEY_STORAGE, key);
+  keyInput.value = "";
+  keySave.textContent = "Saved";
+  setTimeout(() => (keySave.textContent = "Save key"), 1200);
+});
+
+function setVoice(on) {
+  voiceOn = on;
+  swVoice.checked = on;
+  localStorage.setItem(VOICE_STORAGE, on ? "1" : "0");
+}
+function setHandsfree(on) {
+  handsfreeOn = on;
+  swHands.checked = on;
+  localStorage.setItem(HANDS_STORAGE, on ? "1" : "0");
+}
+function setTtsVoice(v) {
+  ttsVoice = v;
+  voiceSel.value = v;
+  localStorage.setItem(TTSVOICE_STORAGE, v);
+}
+
+swVoice.addEventListener("change", () => setVoice(swVoice.checked));
+swHands.addEventListener("change", () => setHandsfree(swHands.checked));
+voiceSel.addEventListener("change", () => setTtsVoice(voiceSel.value));
+
+clearBtn.addEventListener("click", () => {
+  history = [];
+  localStorage.removeItem(HISTORY_STORAGE);
+  chatEl.innerHTML = "";
+  showEmptyHint();
+  setState("idle");
+});
+
+function saveHistory() {
+  localStorage.setItem(HISTORY_STORAGE, JSON.stringify(history));
+}
+function restoreHistory() {
+  try { history = JSON.parse(localStorage.getItem(HISTORY_STORAGE)) || []; }
+  catch { history = []; }
+  for (const m of history) {
+    const el = addMessage(m.role, "");
+    renderMessage(el, m.content);
+  }
+}
+
+function updateFooter() {
+  const t = "session tokens: " + sessionTokens.toLocaleString();
+  footerEl.textContent = t;
+  menuTokens.textContent = "tokens used: " + sessionTokens.toLocaleString();
+}
+
+/* ================================================================
+   MESSAGE RENDERING (safe DOM building, code blocks, inline code)
+   ================================================================ */
+function addMessage(role, text) {
+  const hint = chatEl.querySelector(".empty-hint");
+  if (hint) hint.remove();
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  if (text) div.textContent = text;
+  chatEl.appendChild(div);
+  chatEl.scrollTop = chatEl.scrollHeight;
+  return div;
+}
+
+function showEmptyHint() {
+  if (chatEl.querySelector(".msg") || chatEl.querySelector(".empty-hint")) return;
+  const div = document.createElement("div");
+  div.className = "empty-hint";
+  div.textContent = "no transmissions yet\n" +
+    "type below, press mic, or just say \"monto\"\n" +
+    "i don't bite. probably.";
+  chatEl.appendChild(div);
+}
+
+function renderMessage(el, text) {
+  const nearBottom =
+    chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 80;
+
+  el.textContent = "";
+  const parts = text.split("```");
+
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) {
+      let body = part;
+      const nl = part.indexOf("\n");
+      if (nl > -1 && nl < 25) body = part.slice(nl + 1);
+      body = body.replace(/\n$/, "");
+
+      const wrap = document.createElement("div");
+      wrap.className = "codewrap";
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.textContent = body;
+      pre.appendChild(code);
+
+      const btn = document.createElement("button");
+      btn.className = "copy-btn";
+      btn.textContent = "copy";
+      btn.addEventListener("click", () => {
+        navigator.clipboard.writeText(body).then(() => {
+          btn.textContent = "copied";
+          setTimeout(() => (btn.textContent = "copy"), 1200);
+        });
+      });
+
+      wrap.appendChild(btn);
+      wrap.appendChild(pre);
+      el.appendChild(wrap);
+    } else {
+      const bits = part.split("`");
+      bits.forEach((bit, j) => {
+        if (!bit) return;
+        if (j % 2 === 1) {
+          const c = document.createElement("code");
+          c.className = "inline";
+          c.textContent = bit;
+          el.appendChild(c);
+        } else {
+          el.appendChild(document.createTextNode(bit));
+        }
+      });
+    }
+  });
+
+  if (nearBottom) chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+/* ================================================================
+   TEXT TO SPEECH PIPELINE
+   ================================================================ */
+let speechQueue = [];
+let speechActive = false;
+let speechAbort = false;
+let currentSource = null;
+let speechDone = Promise.resolve();
+let streamActive = false;
+let ttsAnalyser = null;
+
+function fetchTTS(text, apiKey) {
+  return fetch(TTS_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + apiKey
+    },
+    body: JSON.stringify({ model: TTS_MODEL, voice: ttsVoice, input: text })
+  }).then((res) => {
+    if (!res.ok) throw new Error("TTS error " + res.status);
+    return res.arrayBuffer();
+  });
+}
+
+function enqueueSpeech(text, apiKey) {
+  const t = text.trim();
+  if (!t) return;
+  speechQueue.push({ audio: fetchTTS(t, apiKey) });
+  startPlayer();
+}
+
+function startPlayer() {
+  if (speechActive) return;
+  speechActive = true;
+
+  speechDone = (async () => {
+    const ctx = ensureAudio();
+    if (!ttsAnalyser) {
+      ttsAnalyser = ctx.createAnalyser();
+      ttsAnalyser.fftSize = 512;
+      ttsAnalyser.connect(ctx.destination);
+    }
+    const buf = new Uint8Array(ttsAnalyser.fftSize);
+
+    while (!speechAbort) {
+      if (!speechQueue.length) {
+        if (!streamActive) break;
+        await sleep(80);
+        continue;
+      }
+
+      const item = speechQueue.shift();
+      let raw;
+      try { raw = await item.audio; } catch { continue; }
+      if (speechAbort) break;
+
+      let audioBuf;
+      try { audioBuf = await ctx.decodeAudioData(raw); } catch { continue; }
+      if (speechAbort) break;
+
+      await new Promise((resolve) => {
+        const src = ctx.createBufferSource();
+        src.buffer = audioBuf;
+        src.connect(ttsAnalyser);
+        currentSource = src;
+
+        let raf;
+        const mouth = () => {
+          const level = peakLevel(ttsAnalyser, buf);
+          const frame = level > 0.25 ? 2 : level > 0.08 ? 1 : 0;
+          if (faceState === "talking") {
+            setFace(MOUTH[frame]);
+            // Glow swells with his voice
+            faceEl.style.textShadow =
+              "0 0 " + Math.round(18 + level * 50) + "px rgba(111, 215, 196, " +
+              (0.35 + level * 0.5).toFixed(2) + ")";
+          }
+          raf = requestAnimationFrame(mouth);
+        };
+
+        src.onended = () => {
+          cancelAnimationFrame(raf);
+          currentSource = null;
+          resolve();
+        };
+        mouth();
+        src.start();
+      });
+    }
+
+    speechActive = false;
+  })();
+}
+
+function stopSpeech() {
+  speechAbort = true;
+  speechQueue = [];
+  if (currentSource) { try { currentSource.stop(); } catch {} }
+}
+
+/* --- Sentence splitter feeding the TTS queue ------------------- */
+let fenceBuf = "", inFence = false, sentBuf = "", pendingChunk = "", speakKey = null;
+
+function resetSpeechFeed(apiKey) {
+  fenceBuf = ""; inFence = false; sentBuf = ""; pendingChunk = "";
+  speakKey = apiKey;
+}
+
+function feedSpeech(delta) {
+  if (!voiceOn) return;
+  fenceBuf += delta;
+
+  while (true) {
+    const idx = fenceBuf.indexOf("```");
+    if (idx === -1) break;
+    const head = fenceBuf.slice(0, idx);
+    if (!inFence) feedSentences(head);
+    inFence = !inFence;
+    fenceBuf = fenceBuf.slice(idx + 3);
+  }
+
+  if (!inFence) {
+    const m = fenceBuf.match(/`{1,2}$/);
+    const keep = m ? m[0].length : 0;
+    feedSentences(fenceBuf.slice(0, fenceBuf.length - keep));
+    fenceBuf = keep ? fenceBuf.slice(-keep) : "";
+  }
+}
+
+function feedSentences(text) {
+  sentBuf += text;
+  // Short sentences are held in pendingChunk and batched with the
+  // next one, so we don't fire a TTS request for every "Yes."
+  const re = /[^.!?\n]*[.!?\n]+/g;
+  let consumed = 0, m;
+  while ((m = re.exec(sentBuf)) !== null) {
+    pendingChunk += m[0];
+    consumed = re.lastIndex;
+    if (pendingChunk.trim().length >= TTS_CHUNK_MIN) {
+      enqueueSpeech(pendingChunk, speakKey);
+      pendingChunk = "";
+    }
+  }
+  sentBuf = sentBuf.slice(consumed);
+}
+
+function flushSpeech() {
+  if (!voiceOn) return;
+  const rest = pendingChunk + sentBuf + (inFence ? "" : fenceBuf);
+  if (rest.trim()) enqueueSpeech(rest, speakKey);
+  pendingChunk = ""; sentBuf = ""; fenceBuf = "";
+}
+
+/* ================================================================
+   SEND + STREAM
+   ================================================================ */
+let streamAbortCtrl = null;
+
+async function sendMessage() {
+  const text = inputEl.value.trim();
+  if (!text || busy) return;
+
+  const apiKey = requireKey();
+  if (!apiKey) return;
+
+  inputEl.value = "";
+  setBusy(true);
+  beep(740, 35);
+  addMessage("user", text);
+  history.push({ role: "user", content: text });
+  saveHistory();
+
+  // Once in a while he makes you wait a beat, just to be difficult.
+  // Never in hands-free (it would slow the voice loop down).
+  if (!handsfreeOn && Math.random() < 0.07) {
+    setFace("(\u00ac\u203f\u00ac)");
+    quipStatus("make me...", 900);
+    chirp(880, 440, 240);
+    await sleep(900);
+  }
+
+  setState("thinking");
+
+  speechAbort = false;
+  streamActive = true;
+  resetSpeechFeed(apiKey);
+  streamAbortCtrl = new AbortController();
+
+  let tagBuf = "", tagDone = false;
+  const bubble = addMessage("assistant", "");
+  let fullText = "";
+  let interrupted = false;
+
+  const emit = (piece) => {
+    if (!piece) return;
+    if (!fullText) setState("talking");
+    fullText += piece;
+    renderMessage(bubble, fullText);
+    feedSpeech(piece);
+  };
+
+  const onDelta = (d) => {
+    if (tagDone) return emit(d);
+    tagBuf += d;
+    if (tagBuf.startsWith("[")) {
+      const close = tagBuf.indexOf("]");
+      if (close > -1) {
+        applyMood(tagBuf.slice(1, close).toLowerCase().trim());
+        tagDone = true;
+        emit(tagBuf.slice(close + 1).replace(/^\s+/, ""));
+      } else if (tagBuf.length > 40) {
+        tagDone = true;
+        emit(tagBuf);
+      }
+    } else {
+      tagDone = true;
+      emit(tagBuf);
+    }
+  };
+
+  try {
+    const response = await fetch(API_URL, {
+      method: "POST",
+      signal: streamAbortCtrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + apiKey
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [{ role: "system", content: SYSTEM_PROMPT }, ...history],
+        stream: true,
+        stream_options: { include_usage: true }
+      })
+    });
+
+    if (!response.ok) throw new Error("API error " + response.status + " " + response.statusText);
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = trimmed.slice(5).trim();
+        if (payload === "[DONE]") continue;
+        try {
+          const json = JSON.parse(payload);
+          const delta = json.choices?.[0]?.delta?.content;
+          if (delta) onDelta(delta);
+          if (json.usage?.total_tokens) {
+            sessionTokens += json.usage.total_tokens;
+            updateFooter();
+          }
+        } catch { /* partial chunk */ }
+      }
+    }
+  } catch (err) {
+    if (err.name === "AbortError") {
+      interrupted = true;
+    } else {
+      streamActive = false;
+      stopSpeech();
+      if (!fullText) bubble.remove();
+      addMessage("error-msg", err.message);
+      setState("error");
+      setBusy(false);
+      return;
+    }
+  }
+
+  streamActive = false;
+  if (!interrupted) flushSpeech();
+
+  if (fullText) {
+    history.push({ role: "assistant", content: fullText });
+    saveHistory();
+  } else if (interrupted) {
+    bubble.remove();
+  }
+
+  if (voiceOn) await speechDone;
+
+  setState("idle");
+  setBusy(false);
+
+  if (handsfreeOn && !interrupted) startRecording();
+}
+
+function interrupt() {
+  if (streamAbortCtrl) streamAbortCtrl.abort();
+  stopSpeech();
+}
+
+function setBusy(b) {
+  busy = b;
+  sendBtn.textContent = b ? "Stop" : "Send";
+  sendBtn.classList.toggle("stop", b);
+  micBtn.disabled = b;
+  updateWake();
+}
+
+sendBtn.addEventListener("click", () => {
+  if (busy) interrupt();
+  else sendMessage();
+});
+inputEl.addEventListener("keydown", (e) => {
+  wakeFromDoze();
+  if (e.key === "Enter" && !busy) sendMessage();
+});
+
+/* ================================================================
+   SPEECH TO TEXT with voice activity detection
+   ================================================================ */
+let mediaRecorder = null;
+let audioChunks = [];
+
+function isRecording() {
+  return mediaRecorder && mediaRecorder.state === "recording";
+}
+
+/* Turn getUserMedia failures into advice instead of jargon */
+function micErrorMessage(err) {
+  if (window.self !== window.top) {
+    return "The mic is blocked because this page is running inside " +
+           "an embedded preview. Save the file and open it directly " +
+           "in Chrome or Edge.";
+  }
+  if (!window.isSecureContext) {
+    return "The mic needs a secure context. Open the file directly " +
+           "(file://) or serve it over https/localhost - plain " +
+           "http:// on a network address won't work.";
+  }
+  if (err.name === "NotAllowedError" || err.name === "SecurityError") {
+    return "Mic permission denied. Click the padlock/site icon in the " +
+           "address bar, set Microphone to Allow, then reload.";
+  }
+  if (err.name === "NotFoundError") {
+    return "No microphone found. Check one is plugged in and enabled " +
+           "in your system sound settings.";
+  }
+  if (err.name === "NotReadableError") {
+    return "The microphone is busy - another app is using it.";
+  }
+  return "Microphone unavailable: " + err.message;
+}
+
+async function startRecording() {
+  if (isRecording()) return;
+
+  // In an insecure context the whole mediaDevices API is missing,
+  // which is why no permission prompt ever appears
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    addMessage("error-msg",
+      "Mic API unavailable: this page isn't in a secure context, so " +
+      "the browser hides the microphone entirely (no prompt). Serve " +
+      "the file from http://localhost or open it as file:// instead.");
+    setState("error");
+    return;
+  }
+
+  const apiKey = requireKey();
+  if (!apiKey) return;
+
+  stopWakeRec();   // don't fight over the mic
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const ctx = ensureAudio();
+    const micSource = ctx.createMediaStreamSource(stream);
+    const micAnalyser = ctx.createAnalyser();
+    micAnalyser.fftSize = 512;
+    micSource.connect(micAnalyser);
+    const buf = new Uint8Array(micAnalyser.fftSize);
+
+    mediaRecorder = new MediaRecorder(stream);
+    audioChunks = [];
+
+    const startedAt = Date.now();
+    let heardSpeech = false;
+    let lastLoud = Date.now();
+    let raf;
+
+    const watch = () => {
+      if (!isRecording()) return;
+      const level = peakLevel(micAnalyser, buf);
+
+      if (faceState === "listening") {
+        setFace(level > VAD_THRESHOLD ? "(O_O)" : "(o_o)");
+      }
+      if (level > VAD_THRESHOLD) {
+        heardSpeech = true;
+        lastLoud = Date.now();
+      }
+      const silentFor = Date.now() - lastLoud;
+      const tooLong = Date.now() - startedAt > VAD_MAX_MS;
+
+      if ((heardSpeech && silentFor > VAD_SILENCE_MS) || tooLong) {
+        mediaRecorder.stop();
+        return;
+      }
+      raf = requestAnimationFrame(watch);
+    };
+
+    mediaRecorder.addEventListener("dataavailable", (e) => {
+      if (e.data.size > 0) audioChunks.push(e.data);
+    });
+
+    mediaRecorder.addEventListener("stop", async () => {
+      cancelAnimationFrame(raf);
+      stream.getTracks().forEach((t) => t.stop());
+      micSource.disconnect();
+      micBtn.classList.remove("recording");
+      micBtn.textContent = "Mic";
+
+      if (!heardSpeech) { setState("idle"); return; }
+
+      setState("thinking");
+
+      try {
+        // Name the file to match what the browser actually recorded
+        // (Safari records mp4, Chrome webm) or Whisper rejects it
+        const mime = mediaRecorder.mimeType || "";
+        const ext = mime.includes("mp4") ? "mp4"
+                  : mime.includes("ogg") ? "ogg" : "webm";
+        const blob = new Blob(audioChunks, { type: mime || "audio/webm" });
+        const form = new FormData();
+        form.append("file", blob, "speech." + ext);
+        form.append("model", STT_MODEL);
+
+        const res = await fetch(STT_URL, {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + apiKey },
+          body: form
+        });
+        if (!res.ok) throw new Error("Transcription error " + res.status);
+
+        const data = await res.json();
+        const transcript = (data.text || "").trim();
+        if (!transcript) { setState("idle"); return; }
+
+        inputEl.value = transcript;
+        sendMessage();
+      } catch (err) {
+        addMessage("error-msg", err.message);
+        setState("error");
+      }
+    });
+
+    mediaRecorder.start();
+    micBtn.classList.add("recording");
+    micBtn.textContent = "Stop";
+    setState("listening");
+    watch();
+
+  } catch (err) {
+    addMessage("error-msg", micErrorMessage(err));
+    setState("error");
+    if (handsfreeOn) setHandsfree(false);
+  }
+}
+
+micBtn.addEventListener("click", () => {
+  wakeFromDoze();
+  if (isRecording()) mediaRecorder.stop();
+  else startRecording();
+});
+
+/* ================================================================
+   WAKE WORD ("monto")
+   Uses the browser's built-in speech engine (Chrome/Edge) so
+   standby listening costs nothing. Only armed while MONTO is idle,
+   so he can't wake himself up by saying his own name.
+   ================================================================ */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let wakeRec = null;
+let wakeRunning = false;
+
+function setWake(on) {
+  if (on && !SR) {
+    addMessage("error-msg",
+      "Wake word needs the browser speech engine - use Chrome or Edge.");
+    on = false;
+  }
+  wakeOn = on;
+  swWake.checked = on;
+  localStorage.setItem(WAKE_STORAGE, on ? "1" : "0");
+  updateWake();
+}
+
+function updateWake() {
+  const shouldRun = wakeOn && !busy && faceState === "idle" && !isRecording();
+  if (shouldRun) startWakeRec();
+  else stopWakeRec();
+  setStatus();
+}
+
+function startWakeRec() {
+  if (wakeRunning || !SR) return;
+  wakeRec = new SR();
+  wakeRec.continuous = true;
+  wakeRec.interimResults = true;
+  wakeRec.lang = "en-GB";
+
+  wakeRec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const heard = e.results[i][0].transcript;
+      if (WAKE_WORD.test(heard)) {
+        stopWakeRec();
+        beep(1175, 70);            // little chirp: he heard you
+        beep(1568, 90, 80);
+        startRecording();
+        return;
+      }
+    }
+  };
+
+  // The engine stops itself periodically; re-arm if still wanted
+  wakeRec.onend = () => {
+    wakeRunning = false;
+    setTimeout(updateWake, 400);
+  };
+
+  wakeRec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      setWake(false);
+      addMessage("error-msg",
+        "Wake word disabled - mic access was refused for the speech engine.");
+    }
+  };
+
+  try {
+    wakeRec.start();
+    wakeRunning = true;
+  } catch { /* already started - ignore */ }
+  setStatus();
+}
+
+function stopWakeRec() {
+  if (wakeRec) {
+    wakeRec.onend = null;          // stop it re-arming itself
+    try { wakeRec.stop(); } catch {}
+    wakeRec = null;
+  }
+  wakeRunning = false;
+}
+
+swWake.addEventListener("change", () => setWake(swWake.checked));
+
+/* ================================================================
+   MIC TEST
+   Walks through every layer that can silently block the mic and
+   reports exactly where it stops, right in the menu.
+   ================================================================ */
+const micTestBtn = $("mic-test"), micTestOut = $("mic-test-result");
+
+micTestBtn.addEventListener("click", async () => {
+  const lines = [];
+  const report = () => (micTestOut.textContent = lines.join(" \u00b7 "));
+
+  // Layer 1: embedded preview / iframe
+  if (window.self !== window.top) {
+    lines.push("BLOCKED: running inside an embedded preview. Save the file and open it directly in the browser.");
+    return report();
+  }
+
+  // Layer 2: secure context (no prompt is ever shown if this fails)
+  if (!window.isSecureContext || !navigator.mediaDevices) {
+    lines.push("BLOCKED: not a secure context (" + location.protocol + "). The browser hides the mic API without any prompt. Use file://, https:// or http://localhost.");
+    return report();
+  }
+  lines.push("context ok (" + location.protocol + ")");
+
+  // Layer 3: what the browser remembers about permission
+  try {
+    const perm = await navigator.permissions.query({ name: "microphone" });
+    lines.push("browser permission: " + perm.state);
+    if (perm.state === "denied") {
+      lines.push("FIX: it was blocked before, so no prompt appears. Click the padlock in the address bar, set Microphone to Allow, reload.");
+      return report();
+    }
+  } catch { lines.push("permission query unsupported"); }
+  report();
+
+  // Layer 4: actually request it
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const track = stream.getAudioTracks()[0];
+    lines.push("MIC WORKING: " + (track.label || "unnamed device"));
+    stream.getTracks().forEach((t) => t.stop());
+  } catch (err) {
+    lines.push("FAILED: " + err.name);
+    if (err.name === "NotFoundError") {
+      lines.push("No input device visible to the browser. On Windows check Settings > Privacy & security > Microphone: turn on microphone access AND 'Let desktop apps access your microphone'.");
+    } else if (err.name === "NotAllowedError") {
+      lines.push("Blocked without a prompt. Check the padlock icon, chrome://settings/content/microphone, and the Windows privacy toggle above.");
+    } else if (err.name === "NotReadableError") {
+      lines.push("Another app is holding the mic.");
+    }
+  }
+  report();
+});
+
+/* ================================================================
+   BOOT SEQUENCE
+   ================================================================ */
+const BOOT_BANNER = [
+  "\u2588\u2580\u2584\u2580\u2588 \u2588\u2580\u2588 \u2588\u2584\u2591\u2588 \u2580\u2588\u2580 \u2588\u2580\u2588",
+  "\u2588\u2591\u2580\u2591\u2588 \u2588\u2584\u2588 \u2588\u2591\u2580\u2588 \u2591\u2588\u2591 \u2588\u2584\u2588"
+];
+
+/* Each step types its label, a run of dots, then a verdict.
+   stall: he hesitates mid-line before grudgingly passing it. */
+const BOOT_STEPS = [
+  { label: "initialising core",          verdict: "[ ok ]" },
+  { label: "loading personality matrix", verdict: "[ ok ]" },
+  { label: "calibrating dry wit",        verdict: "[ ok. barely ]", stall: true },
+  { label: "voice systems",              verdict: "[ ok ]" },
+  { label: "wake word module",           verdict: "[ ok ]" },
+  { label: "memory banks",               verdict: "[ ok ]" },
+  { label: "caffeine reserves",          verdict: "[ n/a ]" }
+];
+
+/* A deep degauss thump - the old monitor kicking on */
+function thud() {
+  try {
+    const ctx = ensureAudio();
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "sine";
+    const t = ctx.currentTime;
+    osc.frequency.setValueAtTime(90, t);
+    osc.frequency.exponentialRampToValueAtTime(40, t + 0.18);
+    g.gain.setValueAtTime(0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.22);
+  } catch {}
+}
+
+/* A metallic clunk - a face part locking into place */
+function clink() {
+  try {
+    const ctx = ensureAudio();
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(95, t);
+    g.gain.setValueAtTime(0.09, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.08);
+    beep(1250, 14);          // metallic tick on top of the thump
+  } catch {}
+}
+
+/* A low hum swelling out of the darkness */
+function droneUp() {
+  try {
+    const ctx = ensureAudio();
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "triangle";
+    const t = ctx.currentTime;
+    osc.frequency.setValueAtTime(38, t);
+    osc.frequency.linearRampToValueAtTime(95, t + 2.2);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.028, t + 0.8);
+    g.gain.linearRampToValueAtTime(0.0001, t + 2.4);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 2.5);
+  } catch {}
+}
+
+const bootBtn = $("boot-btn");
+let bootStarted = false;
+let bootSkipped = false;
+
+async function runBoot() {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) { endBoot(); return; }
+
+  bootText.textContent = "";
+
+  const newLine = (cls) => {
+    const d = document.createElement("div");
+    if (cls) d.className = cls;
+    bootText.appendChild(d);
+    return d;
+  };
+
+  /* Types into a line, keeping a block cursor on the end */
+  const type = async (el, text, speed, ticks) => {
+    let done = el.dataset.txt || "";
+    for (const ch of text) {
+      if (bootSkipped) return;
+      done += ch;
+      el.dataset.txt = done;
+      el.textContent = done + "\u2588";
+      if (ticks && Math.random() < 0.35) beep(1250 + Math.random() * 200, 9);
+      await sleep(speed);
+    }
+    el.textContent = done;
+  };
+
+  const blinkCursor = async (el, times, ms) => {
+    const base = el.dataset.txt || "";
+    for (let i = 0; i < times; i++) {
+      if (bootSkipped) return;
+      el.textContent = base + "\u2588";
+      await sleep(ms);
+      if (bootSkipped) return;
+      el.textContent = base;
+      await sleep(ms);
+    }
+  };
+
+  /* ---- act 1: darkness. a lone cursor. a rising hum. ---- */
+  droneUp();
+  const lone = newLine();
+  await blinkCursor(lone, 3, 330);
+  if (bootSkipped) return;
+
+  /* ---- act 2: the screen kicks into life ---- */
+  thud();
+  bootEl.classList.add("flicker");
+  await sleep(420);
+  bootEl.classList.remove("flicker");
+  lone.remove();
+
+  /* ---- act 2.5: BIOS memory test, counting in hex ---- */
+  const bios = newLine("b-dim");
+  bios.textContent = "MONTO BIOS r7 \u00b7 (c) montotech";
+  await sleep(160);
+  const mem = newLine("b-dim");
+  for (let v = 0; v <= 0xFFFF; v += 0x0AD3) {
+    if (bootSkipped) return;
+    mem.textContent = "mem test: 0x" +
+      Math.min(v, 0xFFFF).toString(16).toUpperCase().padStart(4, "0");
+    if (Math.random() < 0.5) beep(1600 + Math.random() * 200, 5);
+    await sleep(34);
+  }
+  mem.textContent = "mem test: 0xFFFF .. 64K ok";
+  beep(1319, 30);
+  await sleep(240);
+
+  /* ---- act 3: the banner decodes out of static ---- */
+  const junk = "\u2593\u2592\u2591\u2588/|=+*#";
+  for (const target of BOOT_BANNER) {
+    const el = newLine();
+    for (let reveal = 0; reveal <= target.length; reveal += 2) {
+      if (bootSkipped) return;
+      let frame = target.slice(0, reveal);
+      for (let j = reveal; j < target.length; j++) {
+        frame += target[j] === " " ? " "
+               : junk[Math.floor(Math.random() * junk.length)];
+      }
+      el.textContent = frame;
+      if (reveal % 6 === 0) beep(900 + Math.random() * 500, 8);
+      await sleep(26);
+    }
+    el.textContent = target;
+    beep(1175, 40);
+  }
+  const ver = newLine("b-dim");
+  await type(ver, "MONTO OS v4.1 \u00b7 kernel 5.oh", 22);
+  newLine();
+  await sleep(200);
+
+  /* ---- act 3.5: kernel chatter, dmesg style ---- */
+  const KLINES = [
+    "monto: core init",
+    "cpu0: 1 core @ heroic MHz",
+    "mem: 64K conventional (that'll do)",
+    "mount /dev/personality .. ok",
+    "gpu: ascii renderer attached, res 5x1",
+    "audio: 1-bit beeper online",
+    "net: openai uplink negotiated",
+    "rng: sarcasm entropy pool seeded"
+  ];
+  let kt = 0.000131;
+  for (const l of KLINES) {
+    if (bootSkipped) return;
+    const el = newLine("b-dim");
+    el.textContent = "[" + kt.toFixed(6) + "] " + l;
+    kt += 0.003 + Math.random() * 0.02;
+    beep(1500 + Math.random() * 300, 6);
+    await sleep(70 + Math.random() * 60);
+  }
+  newLine();
+  await sleep(250);
+
+  /* ---- act 4: diagnostics (with the dry wit stall) ---- */
+  for (const step of BOOT_STEPS) {
+    const el = newLine();
+    await type(el, step.label + " ", 10);
+    const dots = Math.max(3, 24 - step.label.length);
+    await type(el, ".".repeat(dots), 16, true);
+    if (step.stall) {
+      chirp(720, 430, 260);             // puzzled...
+      await blinkCursor(el, 2, 270);
+      if (bootSkipped) return;
+    }
+    await type(el, " " + step.verdict, 8);
+    beep(step.verdict.includes("ok") ? 988 : 330, 30);
+    await sleep(70);
+  }
+
+  /* ---- act 5: a problem. allegedly. ---- */
+  await sleep(280);
+  const err = newLine("b-err");
+  beep(220, 90);
+  beep(220, 90, 170);
+  await type(err, "WARN: charisma overflow detected", 14);
+  await sleep(750);
+  const ign = newLine();
+  await type(ign, "> ignoring.", 28);
+  await sleep(480);
+
+  /* ---- act 6: the bar. and the stall. ---- */
+  newLine();
+  const bar = newLine();
+  const label = "waking monto ";
+  const setBar = (i) =>
+    (bar.textContent = label + "[" + "\u2588".repeat(i) +
+     "\u2591".repeat(10 - i) + "] " + i * 10 + "%");
+
+  for (let i = 0; i <= 8; i++) {
+    if (bootSkipped) return;
+    setBar(i);
+    beep(480 + i * 55, 22);
+    await sleep(85);
+  }
+
+  // ...it sticks at 80%. Nothing happens. Nothing at all.
+  await sleep(1300);
+  if (bootSkipped) return;
+  chirp(520, 300, 350);                 // uh oh
+  bar.textContent = label + "[" + "\u2588".repeat(8) + "\u2591\u2591] 80% ...";
+  await sleep(950);
+  if (bootSkipped) return;
+
+  // ...then slams home
+  chirp(200, 1500, 450);
+  setBar(9);
+  await sleep(60);
+  setBar(10);
+  bootEl.classList.add("flash");
+  beep(1568, 130);
+  await sleep(360);
+  bootEl.classList.remove("flash");
+
+  /* ---- act 7: sign-on ---- */
+  newLine();
+  const hi = newLine();
+  await type(hi, "> monto online. hello, " + BOOT_NAME + ".", 20);
+  await sleep(650);
+  endBoot();
+}
+
+function endBoot() {
+  if (bootSkipped) return;
+  bootSkipped = true;
+
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Hide the UI chrome BEFORE the app becomes visible, so the wake-up
+  // sequence starts with just MONTO alone in the dark
+  if (!reduced) {
+    // pre-intro alone hides instantly; the transition class is only
+    // added later when it's time to fade back in, otherwise the UI
+    // visibly fades OUT here instead of vanishing (the flash)
+    for (const el of introEls()) {
+      el.classList.add("pre-intro");
+    }
+    clearInterval(frameTimer);
+    clearTimeout(blinkTimer);
+    setFace("");                      // nothing there yet - he hasn't
+                                      // been assembled
+  }
+
+  bootEl.classList.add("done");
+  setTimeout(() => bootEl.remove(), 600);
+
+  // CRT power-on flash as the app appears
+  const app = $("app");
+  app.classList.add("crt-on");
+  setTimeout(() => app.classList.remove("crt-on"), 600);
+
+  // Wake-up choreography starts once the CRT flash has settled
+  // (the flash animates #app's transform, which would throw off the
+  // face position measurement)
+  if (!reduced) setTimeout(runIntro, 550);
+}
+
+/* Everything except the face itself */
+function introEls() {
+  return [$("title"), $("menu-btn"), $("status"), chatEl,
+          $("input-row"), footerEl];
+}
+
+/* MONTO gets built: each part of his face flies in out of the dark,
+   servo-whining on the way, clunking into place - then the whole
+   thing is welded together with a hot flash. */
+async function assembleFace() {
+  const parts = ["(", "-", "_", "-", ")"];
+  faceEl.textContent = "";
+  const spans = parts.map((ch) => {
+    const sp = document.createElement("span");
+    sp.textContent = ch;
+    sp.style.display = "inline-block";
+    sp.style.whiteSpace = "pre";
+    sp.style.opacity = "0";
+    faceEl.appendChild(sp);
+    return sp;
+  });
+
+  // Scatter the parts somewhere out in the darkness
+  for (const sp of spans) {
+    const dx = (Math.random() * 2 - 1) * 240;
+    const dy = (Math.random() * 2 - 1) * 160;
+    const rot = (Math.random() * 2 - 1) * 260;
+    sp.style.transform =
+      "translate(" + dx + "px, " + dy + "px) rotate(" + rot + "deg)";
+  }
+  await sleep(120);
+
+  // Fly each one home, left to right, with a clunk on arrival.
+  // The slight overshoot in the easing makes them SNAP into place.
+  for (const sp of spans) {
+    chirp(240 + Math.random() * 80, 540 + Math.random() * 120, 420);
+    sp.style.transition =
+      "transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.18), opacity 0.2s";
+    sp.style.opacity = "1";
+    sp.style.transform = "none";
+    await sleep(310);
+    clink();
+  }
+  await sleep(420);
+
+  // Weld it all together: a hot flash and two bright pips
+  faceEl.style.textShadow = "0 0 42px rgba(111, 215, 196, 0.95)";
+  beep(1760, 60);
+  beep(2093, 90, 80);
+  await sleep(260);
+  faceEl.style.textShadow = "";
+
+  setFace("(-_-)");     // one solid face again. fast asleep.
+}
+
+/* MONTO wakes up: assembled from parts in the middle of the screen,
+   eyes open one at a time, then he floats up to his home position
+   and the interface fades in around him piece by piece. */
+async function runIntro() {
+  clearInterval(frameTimer);
+  clearTimeout(blinkTimer);
+
+  // Measure where the face naturally lives, then offset it to the
+  // centre of the viewport (FLIP technique)
+  const rect = faceEl.getBoundingClientRect();
+  const dx = window.innerWidth / 2 - (rect.left + rect.width / 2);
+  const dy = window.innerHeight / 2 - (rect.top + rect.height / 2);
+
+  faceEl.style.transition = "none";
+  faceEl.style.transform = "translate(" + dx + "px, " + dy + "px) scale(1.9)";
+  faceEl.style.position = "relative";
+  faceEl.style.zIndex = "80";
+
+  await assembleFace();                // built before your eyes
+  await sleep(550);                    // ...a beat, while he sleeps
+
+  beep(392, 80);                       // first eye creaks open
+  setFace("(o_-)");
+  await sleep(500);
+
+  beep(523, 80);                       // second eye
+  setFace("(o_o)");
+  await sleep(500);
+
+  beep(659, 90);                       // fully awake, smile
+  setFace("(^_^)");
+  await sleep(450);
+
+  // Glide up to his home position at the top, playing his
+  // good-morning jingle on the way
+  playTune(WAKE_TUNE);
+  faceEl.style.transition = "transform 0.9s cubic-bezier(0.22, 1, 0.36, 1)";
+  faceEl.style.transform = "none";
+  await sleep(950);
+
+  faceEl.style.transition = "";
+  faceEl.style.position = "";
+  faceEl.style.zIndex = "";
+
+  // The interface materialises around him, one element at a time.
+  // The transition class goes on first, with a forced reflow, so the
+  // browser definitely animates the opacity change.
+  for (const el of introEls()) {
+    el.classList.add("intro-el");
+    void el.offsetWidth;               // force reflow
+    el.classList.remove("pre-intro");
+    beep(900 + Math.random() * 250, 28);
+    await sleep(150);
+  }
+
+  await sleep(400);
+  for (const el of introEls()) el.classList.remove("intro-el");
+
+  setState("idle");
+}
+
+/* The power button is the first user gesture, which unlocks audio -
+   so the boot beeps (and everything after) can actually play */
+bootBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (bootStarted) return;
+  bootStarted = true;
+  ensureAudio();
+  beep(523, 60);
+  beep(784, 90, 80);
+  bootBtn.style.display = "none";
+  bootText.style.display = "block";
+  runBoot();
+});
+
+/* Clicking the background skips the typing, but only once booting */
+bootEl.addEventListener("click", () => {
+  if (bootStarted) endBoot();
+});
+
+/* ================================================================
+   INIT
+   ================================================================ */
+setVoice(localStorage.getItem(VOICE_STORAGE) === "1");
+setHandsfree(localStorage.getItem(HANDS_STORAGE) === "1");
+setTtsVoice(localStorage.getItem(TTSVOICE_STORAGE) || "onyx");
+setWake(localStorage.getItem(WAKE_STORAGE) === "1");
+const PLACEHOLDERS = [
+  "say something...",
+  "go on, ask me anything...",
+  "transmit when ready...",
+  "i'm listening. mostly.",
+  "type here, or just say my name..."
+];
+inputEl.placeholder = PLACEHOLDERS[Math.floor(Math.random() * PLACEHOLDERS.length)];
+
+restoreHistory();
+showEmptyHint();
+updateFooter();
+setState("idle");
+if (!getKey()) setTimeout(openMenu, 4500);   // first run: point at key field
+</script>
+</body>
+</html>
